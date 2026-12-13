@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <iostream>
 
+#include "bloques.h"
+
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <conio.h>
 #else
@@ -14,11 +19,21 @@
 Simulador::Simulador(Memoria& m, Generador& g, int c)
     : memoria(m), generador(g), cuantoSistema(c) {}
 
+Simulador::~Simulador() {
+    for (Proceso* p : lista) {
+        delete p;
+    }
+    delete listo;
+}
+
 void Simulador::agregar(Proceso* p) {
     lista.push_back(p);
 }
 
 void Simulador::ciclo() {
+    actual = Ciclo();
+    actual.numero = ++ciclos;
+
     if (listo == nullptr) {
         listo = generador.siguiente();
     }
@@ -31,13 +46,19 @@ void Simulador::ciclo() {
                 std::cout << evento << '\n';
             }
             std::cout << memoria.imprimir() << '\n';
+            actual.entro = true;
+            actual.entra = *listo;
             lista.push_back(listo);
-            listo = nullptr;
+            listo = generador.siguiente();
+        } else {
+            actual.espera = true;
         }
     }
+    actual.memoriaInicial = memoria.imprimir();
 
     if (lista.empty()) {
         std::cout << '\n';
+        cerrarCiclo();
         return;
     }
 
@@ -45,6 +66,8 @@ void Simulador::ciclo() {
     lista.pop_front();
     std::cout << "Atendiendo proceso [" << p->id << ',' << p->tamano << ','
               << p->cuanto << "]\n";
+    actual.atendio = true;
+    actual.atendido = *p;
 
     p->cuanto -= std::min(cuantoSistema, p->cuanto);
     if (p->cuanto > 0) {
@@ -55,6 +78,7 @@ void Simulador::ciclo() {
     for (const Proceso* proceso : lista) {
         std::cout << " [" << proceso->id << ',' << proceso->tamano << ','
                   << proceso->cuanto << ']';
+        actual.lista.push_back(*proceso);
     }
     std::cout << '\n';
 
@@ -63,18 +87,51 @@ void Simulador::ciclo() {
                   << ",0]\n";
         memoria.descargar(p->id);
         std::cout << memoria.imprimir() << '\n';
+        actual.descargo = true;
+        actual.memoriaDescarga = memoria.imprimir();
         if (memoria.condensar()) {
             for (const std::string& evento : memoria.eventos()) {
                 std::cout << evento << '\n';
             }
             std::cout << memoria.imprimir() << '\n';
+            actual.condenso = true;
         }
         delete p;
+        ++terminados;
     } else {
         std::cout << memoria.imprimir() << '\n';
     }
 
     std::cout << '\n';
+    cerrarCiclo();
+}
+
+void Simulador::cerrarCiclo() {
+    actual.memoriaFinal = memoria.imprimir();
+    const std::vector<Bloque> bloques = leerBloques(actual.memoriaInicial);
+    const int total = tamanoTotal(bloques);
+    if (total > 0) {
+        sumaOcupacion += static_cast<double>(tamanoOcupado(bloques)) / total;
+    }
+}
+
+const Ciclo& Simulador::ultimo() const {
+    return actual;
+}
+
+const Proceso* Simulador::procesoListo() const {
+    return listo;
+}
+
+int Simulador::atendidos() const {
+    return terminados;
+}
+
+double Simulador::ocupacion() const {
+    if (ciclos == 0) {
+        return 0;
+    }
+    return sumaOcupacion * 100 / ciclos;
 }
 
 void Simulador::ponerPausa(int milisegundos) {
