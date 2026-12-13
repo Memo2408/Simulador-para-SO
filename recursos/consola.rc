@@ -1,0 +1,26 @@
+#include <windows.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080A04B0"
+        BEGIN
+            VALUE "CompanyName", "Equipo 5 - Sistemas Operativos, UAA"
+            VALUE "FileDescription", "Simulador de memoria y procesos (consola)"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "simulador"
+            VALUE "OriginalFilename", "simulador.exe"
+            VALUE "ProductName", "Simulador de memoria y procesos"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x080A, 1200
+    END
+END
