@@ -1,8 +1,8 @@
 # Simulador de memoria y procesos
 
-Proyecto final de Sistemas Operativos del equipo 5. Ingeniería en Sistemas Computacionales, Universidad Autónoma de Aguascalientes.
+Proyecto final de Sistemas Operativos, equipo 5. Ingeniería en Sistemas Computacionales, UAA.
 
-Simulador hecho en C++. Coloca los procesos en memoria con Primer Ajuste o con Buddy System y los atiende con Round Robin. Tiene una interfaz de texto (simulador.exe) y una interfaz gráfica (simulador-grafico.exe); las dos usan el mismo código de la carpeta src.
+Simulador en C++ que coloca procesos en memoria con Primer Ajuste o Buddy System y los atiende con Round Robin. Tiene dos versiones: la de texto (simulador.exe) y la gráfica (simulador-grafico.exe). Las dos usan el mismo código de src.
 
 ## Integrantes
 
@@ -11,37 +11,38 @@ Simulador hecho en C++. Coloca los procesos en memoria con Primer Ajuste o con B
 - Leonardo: Buddy System
 - Héctor: ciclo y Round Robin
 
-## Compilar y ejecutar
+## Compilar
 
-Se necesita g++ (WinLibs). En Windows:
+Con g++ (WinLibs), en Windows:
 
 ```
 .\compilar.bat
-.\simulador.exe
-.\simulador-grafico.exe
 ```
 
-Con las Build Tools de Microsoft (Visual C++) se compila con `.\compilar-msvc.bat`.
+Eso genera simulador.exe y simulador-grafico.exe. Con Visual C++ también se puede compilar con `.\compilar-msvc.bat`.
 
-En Linux solo se compila la interfaz de texto:
+En Linux solo compila la versión de texto:
 
 ```
 g++ -std=c++17 -O2 -Wall -o simulador src/*.cpp
 ./simulador
 ```
 
-Las pruebas van en la carpeta pruebas, cada una con su propio main().
+Las pruebas están en la carpeta pruebas y cada una tiene su propio main().
 
-## Uso
+## Cómo se usa
 
-En las dos interfaces se elige el algoritmo, el tamaño de la memoria (1, 4 u 8 MB), el cuanto del sistema, el tamaño máximo de memoria de proceso, el tamaño máximo del cuanto por proceso y la velocidad. La simulación no inicia si falta algún dato.
+Se elige el algoritmo, la memoria (1, 4 u 8 MB), el cuanto del sistema, el tamaño máximo de proceso, el cuanto máximo por proceso y la velocidad. Si falta un dato no arranca.
 
-Los procesos se generan al azar y siempre hay uno listo para entrar. La velocidad se puede cambiar durante la simulación y la simulación termina con la tecla S.
+Los procesos salen al azar. La velocidad se puede cambiar mientras corre y con la tecla S se termina (en Linux se para con Ctrl+C). Al terminar se muestran dos estadísticas: procesos atendidos y porcentaje de ocupación de memoria.
 
-En la interfaz gráfica, mientras corre la simulación, la ventana «Principales indicadores» muestra los procesos atendidos hasta ese momento y la memoria ocupada. Al terminar se muestran dos estadísticas, en la ventana «Estadísticas» de la interfaz gráfica y al final de la salida en la de texto: el número total de procesos atendidos (los que terminaron) y el porcentaje de ocupación de memoria (el promedio de todos los ciclos). La memoria ocupada se mide en cada ciclo mientras se atiende, después de que entra el proceso del ciclo.
+En la versión gráfica:
 
-La barra «MEMORIA AL INICIAR CICLO» muestra la memoria después de que entra el proceso del ciclo y «MEMORIA AL TERMINAR CICLO», la memoria al cierre. En las dos, cada bloque mide en proporción a su tamaño (en Buddy, cada mitad por separado). Cada proceso muestra su número y su tamaño, y cada hueco su tamaño, si caben (la letra se hace más chica si hace falta); si no caben, su rótulo va debajo de la barra mientras haya lugar.
+- MEMORIA AL INICIAR CICLO es la memoria ya con el proceso que entró, y MEMORIA AL TERMINAR CICLO es como queda al final.
+- Los bloques miden según su tamaño. Cada proceso trae su número y su tamaño, y los huecos dicen HUECO y su tamaño. En Buddy el tamaño es el del bloque.
+- Si un bloque es muy angosto, el texto va vertical o abajo de la barra.
+- La ventana Principales indicadores va mostrando los procesos atendidos y la memoria ocupada mientras corre.
 
 ## Ramas
 
-Cada integrante trabaja en su rama: primer-ajuste, buddy, ciclo-rr y menu. Cada parte se integra a main con un pull request.
+Cada quien trabajó en su rama (primer-ajuste, buddy, ciclo-rr y menu) y todo se juntó en main con pull requests.
