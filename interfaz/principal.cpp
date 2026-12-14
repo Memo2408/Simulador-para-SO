@@ -217,7 +217,14 @@ static LRESULT CALLBACK ventanaPrincipal(HWND ventana, UINT mensaje, WPARAM wp, 
         return reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH));
     case WM_COMMAND: if (HIWORD(wp) == EN_CHANGE) { cambiarDatos(); } return 0;
     case WM_TIMER: if (wp == RELOJ && estado.corriendo) { avanzar(); } return 0;
+    case WM_MOUSEWHEEL: {
+        POINT q{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}; ScreenToClient(ventana, &q);
+        const int giro = GET_WHEEL_DELTA_WPARAM(wp);
+        if (giro != 0 && rodarLista(q, giro > 0 ? 1 : -1)) { InvalidateRect(ventana, nullptr, FALSE); }
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
+        if (clicLista(p)) { InvalidateRect(ventana, nullptr, FALSE); return 0; }
         const Lienzo g = escalaVentana();
         const int boton = botonEn(g, p), megas = memoriaEn(g, p);
         SetFocus(ventana);
