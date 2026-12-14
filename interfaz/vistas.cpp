@@ -5,14 +5,14 @@
 #include "../src/bloques.h"
 
 static const double OPCION_X[3] = {1158, 1232, 1302}, CAMPO_Y0[3] = {124, 153, 187}, CAMPO_Y1[3] = {148, 178, 211};
-static const double BOTONES[5][4] = {{0, 0, 0, 0}, {387, 124, 615, 183}, {628, 124, 842, 183}, {441, 196, 797, 288}, {1305, 836, 1520, 898}};
-static const int MEMORIAS[4] = {0, 1, 4, 8}, LEGIBLE = 10, NITIDA = 8;
+static const double BOTONES[5][4] = {{0, 0, 0, 0}, {387, 124, 615, 183}, {628, 124, 842, 183}, {441, 196, 797, 288}, {1428, 812, 1548, 898}};
+static const int MEMORIAS[4] = {0, 1, 4, 8}, LEGIBLE = 10, NITIDA = 8, BLOQUE_MINIMO = 12, LETRA_LISTA = 7;
 static const COLORREF GRIS_BLOQUE = RGB(186, 186, 186), GRIS_SOBRANTE = RGB(218, 218, 218);
 static const COLORREF VERDE_SOBRANTE = RGB(174, 206, 164), AVISO = RGB(255, 255, 225), SOMBRA_BLOQUE = RGB(88, 88, 88);
 
 struct Barra { double marcoX0, marcoY0, marcoX1, marcoY1, x0, y0, x1, y1, escalaY, letra; };
-static const Barra ARRIBA = {376, 431, 1539, 524, 394, 444, 1520, 511, 539, 25};
-static const Barra ABAJO = {381, 825, 1278, 897, 395, 834, 1263, 886, 910, 23};
+static const Barra ARRIBA = {368, 431, 1548, 524, 377, 440, 1539, 515, 539, 25};
+static const Barra ABAJO = {368, 825, 1416, 897, 377, 834, 1407, 888, 910, 23};
 
 struct Pendiente { int cx; std::wstring texto; };
 struct Zona { RECT r; std::wstring texto; };
@@ -20,64 +20,78 @@ static std::vector<Zona> zonas;
 
 static std::wstring numero(int n) { return std::to_wstring(n); }
 
-Escala escalaPrincipal(const RECT& c) { return ajustar(c, 360, 96, 1556, 946); }
-Escala escalaIndicadores(const RECT& c) { return ajustar(c, 18, 676, 346, 910); }
-Escala escalaEstadisticas(const RECT& c) { return ajustar(c, 18, 676, 346, 962); }
+Lienzo escalaPrincipal(const RECT& c) {
+    const double ancho = c.right - c.left, alto = c.bottom - c.top, k = std::max(0.2, std::min(ancho / 1196, alto / ALTO_PRINCIPAL));
+    const double kx = std::clamp(ancho / 1196, k, k * 1.6);
+    return Lienzo{360, 96, kx, k, c.left + (ancho - 1196 * kx) / 2, c.top + (alto - ALTO_PRINCIPAL * k) / 2};
+}
 
-static RECT rectBoton(const Escala& g, int b) { const double* v = BOTONES[b]; return g.r(v[0], v[1], v[2], v[3]); }
+static Lienzo lateral(const RECT& c, double alto) {
+    const Escala e = ajustar(c, 0, 0, ANCHO_LATERAL, alto);
+    return Lienzo{0, 0, e.k, e.k, e.ox, e.oy};
+}
 
-int botonEn(const Escala& g, POINT p) {
+Lienzo escalaIndicadores(const RECT& c) { return lateral(c, ALTO_INDICADORES); }
+Lienzo escalaEstadisticas(const RECT& c) { return lateral(c, ALTO_ESTADISTICAS); }
+
+static RECT rectBoton(const Lienzo& g, int b) { const double* v = BOTONES[b]; return g.r(v[0], v[1], v[2], v[3]); }
+
+int botonEn(const Lienzo& g, POINT p) {
     for (int b = PRIMER_AJUSTE; b <= TERMINAR; ++b) { if (dentro(rectBoton(g, b), p)) { return b; } }
     return NINGUNO;
 }
 
-static int opcionEn(const Escala& g, POINT p, double y, double ancho) {
+static int opcionEn(const Lienzo& g, POINT p, double y, double ancho) {
     for (int i = 0; i < 3; ++i) { if (dentro(g.r(OPCION_X[i] - 6, y - 13, OPCION_X[i] + ancho, y + 13), p)) { return i + 1; } }
     return 0;
 }
 
-int memoriaEn(const Escala& g, POINT p) { return MEMORIAS[opcionEn(g, p, 250, 66)]; }
-int velocidadEn(const Escala& g, POINT p) { return opcionEn(g, p, 278, 44); }
+int memoriaEn(const Lienzo& g, POINT p) { return MEMORIAS[opcionEn(g, p, 250, 66)]; }
+int velocidadEn(const Lienzo& g, POINT p) { return opcionEn(g, p, 278, 44); }
 
-static RECT marcoCampo(const Escala& g, int i) { return g.r(1360, CAMPO_Y0[i], i == 0 ? 1402 : 1455, CAMPO_Y1[i]); }
-RECT campo(const Escala& g, int i) { return encoger(marcoCampo(g, i), g.t(2)); }
+static RECT marcoCampo(const Lienzo& g, int i) { return g.r(1360, CAMPO_Y0[i], i == 0 ? 1402 : 1455, CAMPO_Y1[i]); }
+RECT campo(const Lienzo& g, int i) { return encoger(marcoCampo(g, i), g.t(2)); }
 
 static void caja(HDC hdc, const RECT& r, COLORREF cara, int grosor) { rellenar(hdc, r, cara); relieve(hdc, r, grosor, true); }
 
-static void celda(HDC hdc, const Escala& g, const RECT& r, const std::wstring& texto, int letra) {
+static void celda(HDC hdc, const Lienzo& g, const RECT& r, const std::wstring& texto, int letra) {
     caja(hdc, r, BLANCO, std::max(2, g.t(2.5)));
     escribir(hdc, texto, (r.left + r.right) / 2, (r.top + r.bottom) / 2, letra, NEGRO, CENTRO);
 }
 
-static void boton(HDC hdc, const Escala& g, int b, const std::wstring& texto, double letra, bool hundido, COLORREF cara, COLORREF tinta, double negro) {
+static void boton(HDC hdc, const Lienzo& g, int b, const std::wstring& texto, double letra, bool hundido, COLORREF cara, COLORREF tinta, double negro, const std::wstring& abajo = L"") {
     const RECT r = rectBoton(g, b), c = encoger(r, g.t(negro));
     const int d = hundido ? g.t(1.5) : 0;
     rellenar(hdc, r, NEGRO);
     rellenar(hdc, c, cara);
     relieve(hdc, c, g.t(4), hundido);
-    escribir(hdc, texto, (c.left + c.right) / 2 + d, (c.top + c.bottom) / 2 + d, altoQueCabe(hdc, texto, c.right - c.left - g.t(16), g.t(letra)), tinta, CENTRO);
+    const int ancho = c.right - c.left - g.t(16), cx = (c.left + c.right) / 2 + d, cy = (c.top + c.bottom) / 2 + d;
+    if (abajo.empty()) { escribir(hdc, texto, cx, cy, altoQueCabe(hdc, texto, ancho, g.t(letra)), tinta, CENTRO); return; }
+    const int h = std::min(altoQueCabe(hdc, texto, ancho, g.t(letra)), altoQueCabe(hdc, abajo, ancho, g.t(letra)));
+    escribir(hdc, texto, cx, cy - h * 3 / 5, h, tinta, CENTRO);
+    escribir(hdc, abajo, cx, cy + h * 3 / 5, h, tinta, CENTRO);
 }
 
-static void opcion(HDC hdc, const Escala& g, double x, double y, bool marcada, const std::wstring& texto, COLORREF tinta) {
+static void opcion(HDC hdc, const Lienzo& g, double x, double y, bool marcada, const std::wstring& texto, COLORREF tinta) {
     circulo(hdc, g.x(x + 8), g.y(y), g.t(8), BLANCO, tinta, g.t(1.6));
     if (marcada) { circulo(hdc, g.x(x + 8), g.y(y), std::max(2, g.t(3.4)), tinta, tinta, 1); }
     escribir(hdc, texto, g.x(x + 20), g.y(y), g.t(22), tinta);
 }
 
-static void dosLineas(HDC hdc, const Escala& g, const RECT& r, const Proceso& p, COLORREF color) {
+static void dosLineas(HDC hdc, const Lienzo& g, const RECT& r, const Proceso& p, COLORREF color) {
     const std::wstring arriba = L"P" + numero(p.id) + L" " + numero(p.tamano) + L" KB", abajo = L"CUANTO " + numero(p.cuanto);
     const int ancho = r.right - r.left - g.t(18), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     escribir(hdc, arriba, cx, cy - g.t(11), altoQueCabe(hdc, arriba, ancho, g.t(25)), color, CENTRO);
     escribir(hdc, abajo, cx, cy + g.t(12), altoQueCabe(hdc, abajo, ancho, g.t(20)), color, CENTRO);
 }
 
-static void flechaLado(HDC hdc, const Escala& g, int x0, int x1, int y) {
+static void flechaLado(HDC hdc, const Lienzo& g, int x0, int x1, int y) {
     const int grosor = std::max(3, g.t(7)), ala = g.t(10.5), base = x1 < x0 ? x1 + g.t(12) : x1 - g.t(12);
     rellenar(hdc, RECT{std::min(x0, base - 1), y - grosor / 2, std::max(x0, base + 1), y - grosor / 2 + grosor}, NEGRO);
     triangulo(hdc, POINT{base, y - ala}, POINT{base, y + ala}, POINT{x1, y}, NEGRO);
 }
 
-static void pintarConfiguracion(HDC hdc, const Escala& g, const Estado& e) {
+static void pintarConfiguracion(HDC hdc, const Lienzo& g, const Estado& e) {
     static const wchar_t* const ETIQUETAS[3] = {L"CUANTO ASIGNADO A CADA PROCESO", L"TAMAÑO MAXIMO DE MEMORIA DE PROCESO(KB)", L"TAMAÑO MAXIMO DEL CUANTO DE PROCESAMIENTO"};
     static const double ETIQUETA_Y[3] = {140, 166, 198};
     for (int b = PRIMER_AJUSTE; b <= BUDDY_SYSTEM; ++b) {
@@ -103,16 +117,24 @@ static void pintarConfiguracion(HDC hdc, const Escala& g, const Estado& e) {
     escribir(hdc, rango, g.x(1352), g.y(278), altoQueCabe(hdc, rango, g.x(1543) - g.x(1352), g.t(17)), GRIS_TEXTO);
 }
 
-static std::vector<int> repartir(const Bloque* b, int n, int x0, int x1) {
-    double total = 0, suma = 0;
-    for (int k = 0; k < n; ++k) { total += b[k].tamano; }
-    std::vector<int> x(n + 1, x0);
-    for (int k = 0; k < n; ++k) { suma += b[k].tamano; x[k + 1] = x0 + static_cast<int>(std::lround(suma * (x1 - x0) / total)); }
-    if (n <= x1 - x0) {
-        for (int k = 1; k <= n; ++k) { x[k] = std::max(x[k], x[k - 1] + 1); }
-        x[n] = x1;
-        for (int k = n - 1; k >= 1; --k) { x[k] = std::min(x[k], x[k + 1] - 1); }
+static std::vector<int> repartir(const Bloque* b, int n, int x0, int x1, int minimo) {
+    minimo = std::min(minimo, (x1 - x0) / std::max(1, n));
+    std::vector<bool> chico(n, false);
+    double libre = x1 - x0, resto = 0;
+    for (bool cambio = true; cambio;) {
+        cambio = false;
+        libre = x1 - x0;
+        resto = 0;
+        for (int k = 0; k < n; ++k) { if (chico[k]) { libre -= minimo; } else { resto += b[k].tamano; } }
+        for (int k = 0; k < n; ++k) { if (!chico[k] && b[k].tamano * libre < minimo * resto) { chico[k] = cambio = true; } }
     }
+    std::vector<int> x(n + 1, x0);
+    double suma = 0;
+    for (int k = 0; k < n; ++k) {
+        suma += chico[k] || resto <= 0 ? minimo : b[k].tamano * libre / resto;
+        x[k + 1] = x0 + static_cast<int>(std::lround(suma));
+    }
+    x[n] = x1;
     return x;
 }
 
@@ -133,7 +155,7 @@ static bool apilar(HDC hdc, const RECT& r, const std::wstring& texto, int izquie
     return true;
 }
 
-static bool rotular(HDC hdc, const Escala& g, const RECT& r, const std::wstring& arriba, const std::wstring& abajo, bool hueco, double letra, int reservado) {
+static bool rotular(HDC hdc, const Lienzo& g, const RECT& r, const std::wstring& arriba, const std::wstring& abajo, bool hueco, double letra, int reservado) {
     const int ancho = r.right - r.left, cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     const int util = ancho - 2 * std::max(3, ancho / 12), maximo = g.t(letra);
     int h = util > 0 ? altoQueCabe(hdc, abajo, util, maximo) : 0;
@@ -161,14 +183,14 @@ static bool rotular(HDC hdc, const Escala& g, const RECT& r, const std::wstring&
     return false;
 }
 
-static void cuadro(HDC hdc, const Escala& g, const Barra& ba, double x0, double x1, int izquierda, int derecha) {
+static void cuadro(HDC hdc, const Lienzo& g, const Barra& ba, double x0, double x1, int izquierda, int derecha) {
     const RECT area{izquierda, g.y(ba.y0), derecha, g.y(ba.y1)};
     caja(hdc, g.r(x0, ba.marcoY0, x1, ba.marcoY1), FONDO, g.t(4));
     contorno(hdc, encoger(area, -g.t(2)), g.t(2), NEGRO);
     rellenar(hdc, area, BLANCO);
 }
 
-static bool pintarBloque(HDC hdc, const Escala& g, const RECT& r, const Bloque& bl, bool separar, int nuevo, int atendido, int real, double letra) {
+static bool pintarBloque(HDC hdc, const Lienzo& g, const RECT& r, const Bloque& bl, bool separar, int nuevo, int atendido, int real, double letra) {
     const int w = r.right - r.left, raya = separar ? g.t(1.5) : 0;
     const bool verde = bl.id == nuevo;
     if (bl.id == 0) {
@@ -189,7 +211,7 @@ static bool pintarBloque(HDC hdc, const Escala& g, const RECT& r, const Bloque& 
     return rotular(hdc, g, r, L"P" + numero(bl.id), numero(bl.tamano), false, letra, 0);
 }
 
-static RECT barra(HDC hdc, const Escala& g, const Barra& ba, const std::string& memoria, bool buddy, int nuevo, int atendido, const std::map<int, int>& reales) {
+static RECT barra(HDC hdc, const Lienzo& g, const Barra& ba, const std::string& memoria, bool buddy, int nuevo, int atendido, const std::map<int, int>& reales) {
     const std::vector<Bloque> b = leerBloques(memoria);
     const int total = tamanoTotal(b), n = static_cast<int>(b.size());
     const RECT area = g.r(ba.x0, ba.y0, ba.x1, ba.y1);
@@ -202,13 +224,14 @@ static RECT barra(HDC hdc, const Escala& g, const Barra& ba, const std::string& 
     const std::wstring fin = numero(total) + L" KB";
     std::vector<std::pair<int, int>> ocupados = {{area.left, area.left + g.t(2) + anchoTexto(hdc, L"0 KB", letra)}, {area.right - anchoTexto(hdc, fin, letra), area.right}};
     std::vector<int> x;
+    const int minimo = g.t(BLOQUE_MINIMO);
     if (corte == 0) {
-        x = repartir(b.data(), n, area.left, area.right);
+        x = repartir(b.data(), n, area.left, area.right, minimo);
         cuadro(hdc, g, ba, ba.marcoX0, ba.marcoX1, area.left, area.right);
     } else {
         const int finIzquierda = g.x(medio - 12 - (ba.marcoX1 - ba.x1)), inicioDerecha = g.x(medio + 12 + (ba.x0 - ba.marcoX0));
-        x = repartir(b.data(), corte, area.left, finIzquierda);
-        const std::vector<int> derecha = repartir(b.data() + corte, n - corte, inicioDerecha, area.right);
+        x = repartir(b.data(), corte, area.left, finIzquierda, minimo);
+        const std::vector<int> derecha = repartir(b.data() + corte, n - corte, inicioDerecha, area.right, minimo);
         x.insert(x.end(), derecha.begin(), derecha.end());
         cuadro(hdc, g, ba, ba.marcoX0, medio - 12, area.left, finIzquierda);
         cuadro(hdc, g, ba, medio + 12, ba.marcoX1, inicioDerecha, area.right);
@@ -256,7 +279,7 @@ static RECT barra(HDC hdc, const Escala& g, const Barra& ba, const std::string& 
     return rectNuevo;
 }
 
-static void pintarEntrada(HDC hdc, const Escala& g, const Estado& e) {
+static void pintarEntrada(HDC hdc, const Lienzo& g, const Estado& e) {
     const RECT entra = g.r(385, 343, 597, 410), listo = g.r(613, 343, 827, 410);
     escribir(hdc, L"ENTRA PROCESO", g.x(385), g.y(327), g.t(25), ROJO);
     caja(hdc, entra, BLANCO, g.t(3));
@@ -267,7 +290,7 @@ static void pintarEntrada(HDC hdc, const Escala& g, const Estado& e) {
     if (e.hayCiclo && e.ciclo.espera) { escribir(hdc, L"EN ESPERA..", g.x(833), g.y(376), g.t(25), VERDE_TEXTO); }
 }
 
-static void flechaEntrada(HDC hdc, const Escala& g, const RECT& bloque) {
+static void flechaEntrada(HDC hdc, const Lienzo& g, const RECT& bloque) {
     const int grosor = std::max(3, g.t(7)), mitad = grosor / 2, ala = g.t(10.5), punta = g.y(430), base = punta - g.t(12);
     const int izquierda = g.x(397), derecha = g.x(606);
     int x = (bloque.left + bloque.right) / 2, arriba = g.y(411);
@@ -283,7 +306,12 @@ static void flechaEntrada(HDC hdc, const Escala& g, const RECT& bloque) {
     triangulo(hdc, POINT{x - ala, base}, POINT{x + ala, base}, POINT{x, punta}, NEGRO);
 }
 
-static void pintarLista(HDC hdc, const Escala& g, const Estado& e) {
+static RECT zonaLista{0, 0, 0, 0}, barraLista{0, 0, 0, 0}, pulgarLista{0, 0, 0, 0};
+static int filaLista = 0, filasLista = 0, visiblesLista = 0;
+
+static void pintarLista(HDC hdc, const Lienzo& g, const Estado& e) {
+    zonaLista = barraLista = pulgarLista = RECT{0, 0, 0, 0};
+    filasLista = visiblesLista = 0;
     const RECT atendiendo = g.r(390, 607, 600, 670);
     escribir(hdc, L"ATENDIENDO PROCESO", g.x(390), g.y(593), g.t(21.5), ROJO);
     caja(hdc, atendiendo, BLANCO, g.t(3));
@@ -315,24 +343,49 @@ static void pintarLista(HDC hdc, const Escala& g, const Estado& e) {
     escribir(hdc, L"PROCESO:CUANTO", g.x(760), g.y(591), g.t(17), ROJO);
     caja(hdc, area, BLANCO, std::max(2, g.t(2.5)));
     const std::wstring corto = L"P" + numero(id) + L":" + numero(cuanto);
-    int columnas = 1, filas = 1;
-    for (letra = g.t(17);; --letra) {
-        columnas = std::max(1, (ancho - 8) / (anchoTexto(hdc, corto, letra, false) + std::max(6, g.t(7))));
+    int columnas = 1, filas = 1, util = ancho - 8;
+    const auto medir = [&](int espacio) {
+        const int hueco = letra >= LEGIBLE ? std::max(6, g.t(7)) : std::max(3, letra / 2);
+        columnas = std::max(1, espacio / (anchoTexto(hdc, corto, letra, false) + hueco));
         filas = std::max(1, static_cast<int>((alto - 6) / (letra * 1.15)));
-        if (columnas * filas >= n || letra <= LEGIBLE) { break; }
+    };
+    for (letra = g.t(17);; --letra) {
+        medir(util);
+        if (columnas * filas >= n || letra <= LETRA_LISTA) { break; }
     }
-    const int capacidad = columnas * filas, ocultos = n > capacidad ? n - capacidad + 1 : 0;
-    const int anchoCelda = (ancho - 8) / columnas, altoCelda = (alto - 6) / filas;
-    for (int i = 0; i < std::min(n, capacidad); ++i) {
-        const int x = area.left + 4 + (i % columnas) * anchoCelda, y = area.top + 3 + (i / columnas) * altoCelda;
-        std::wstring texto = L"P" + numero(lista[i].id) + L":" + numero(lista[i].cuanto);
-        if (ocultos > 0 && i == capacidad - 1) {
-            texto = L"+" + numero(ocultos) + L" MAS";
-            if (anchoTexto(hdc, texto, letra, false) > anchoCelda - 2) { texto = L"+" + numero(ocultos); }
-        }
-        escribir(hdc, texto, x + anchoCelda / 2, y + altoCelda / 2, letra, NEGRO, CENTRO, false);
+    const bool rueda = columnas * filas < n;
+    if (rueda) { util -= g.t(14); medir(util); }
+    filasLista = (n + columnas - 1) / columnas;
+    visiblesLista = filas;
+    filaLista = std::clamp(filaLista, 0, std::max(0, filasLista - filas));
+    zonaLista = area;
+    const int anchoCelda = util / columnas, altoCelda = (alto - 6) / filas, primero = filaLista * columnas;
+    for (int i = primero; i < std::min(n, primero + columnas * filas); ++i) {
+        const int x = area.left + 4 + ((i - primero) % columnas) * anchoCelda, y = area.top + 3 + ((i - primero) / columnas) * altoCelda;
+        escribir(hdc, L"P" + numero(lista[i].id) + L":" + numero(lista[i].cuanto), x + anchoCelda / 2, y + altoCelda / 2, letra, NEGRO, CENTRO, false);
     }
-    flechaLado(hdc, g, g.x(641), g.x(607), area.top + 3 + altoCelda / 2);
+    if (rueda) {
+        barraLista = RECT{area.right - g.t(14) - 3, area.top + 3, area.right - 3, area.bottom - 3};
+        rellenar(hdc, barraLista, LUZ);
+        const int largo = barraLista.bottom - barraLista.top, altoPulgar = std::max(g.t(10), largo * filas / filasLista);
+        const int arriba = barraLista.top + (largo - altoPulgar) * filaLista / std::max(1, filasLista - filas);
+        pulgarLista = RECT{barraLista.left + 2, arriba, barraLista.right - 2, arriba + altoPulgar};
+        rellenar(hdc, pulgarLista, SOMBRA);
+    }
+    if (filaLista == 0) { flechaLado(hdc, g, g.x(641), g.x(607), area.top + 3 + altoCelda / 2); }
+}
+
+bool rodarLista(POINT p, int pasos) {
+    if (!dentro(zonaLista, p) || filasLista <= visiblesLista) { return false; }
+    const int antes = filaLista;
+    filaLista = std::clamp(filaLista - pasos, 0, filasLista - visiblesLista);
+    return filaLista != antes;
+}
+
+bool clicLista(POINT p) {
+    if (!dentro(barraLista, p)) { return false; }
+    if (p.y < pulgarLista.top) { rodarLista(p, visiblesLista); } else if (p.y > pulgarLista.bottom) { rodarLista(p, -visiblesLista); }
+    return true;
 }
 
 static int piezasCondensadas(const Ciclo& c, std::vector<int>& piezas) {
@@ -353,7 +406,7 @@ static int piezasCondensadas(const Ciclo& c, std::vector<int>& piezas) {
     return 0;
 }
 
-static void pintarDescarga(HDC hdc, const Escala& g, const Estado& e) {
+static void pintarDescarga(HDC hdc, const Lienzo& g, const Estado& e) {
     const bool descargo = e.hayCiclo && e.ciclo.descargo;
     const RECT descarga = g.r(395, 713, 567, 768);
     escribir(hdc, L"DESCARGANDO PROCESO", g.x(393), g.y(700), g.t(17), ROJO);
@@ -388,7 +441,7 @@ static const Zona* zonaEn(POINT p) { for (const Zona& z : zonas) { if (dentro(z.
 
 bool sobreBloque(POINT p) { return zonaEn(p) != nullptr; }
 
-static void pintarAviso(HDC hdc, const RECT& cliente, const Escala& g, const std::wstring& texto, POINT raton) {
+static void pintarAviso(HDC hdc, const RECT& cliente, const Lienzo& g, const std::wstring& texto, POINT raton) {
     const int letra = std::max(12, g.t(16)), ancho = anchoTexto(hdc, texto, letra, false) + 14, alto = letra + 12;
     const int x = std::max<int>(2, std::min<int>(raton.x + 14, cliente.right - 2 - ancho));
     const int y = raton.y - alto - 10 < 2 ? raton.y + 22 : raton.y - alto - 10;
@@ -400,9 +453,9 @@ static void pintarAviso(HDC hdc, const RECT& cliente, const Escala& g, const std
 void pintarPrincipal(HDC hdc, const RECT& cliente, const Estado& e, POINT raton) {
     zonas.clear();
     rellenar(hdc, cliente, FONDO);
-    const Escala g = escalaPrincipal(cliente);
-    bisel(hdc, g.r(368, 104, 1548, 937), g.t(3), OSCURO, BLANCO);
-    for (double y : {300, 565, 795}) { rellenar(hdc, g.r(371, y, 1545, y + 4), NEGRO); }
+    const Lienzo g = escalaPrincipal(cliente);
+    bisel(hdc, g.r(362, 104, 1554, 937), g.t(3), OSCURO, BLANCO);
+    for (double y : {300, 565, 795}) { rellenar(hdc, g.r(365, y, 1551, y + 4), NEGRO); }
     pintarConfiguracion(hdc, g, e);
 
     std::map<int, int> reales;
@@ -422,42 +475,50 @@ void pintarPrincipal(HDC hdc, const RECT& cliente, const Estado& e, POINT raton)
     if (rectNuevo.right > rectNuevo.left) { flechaEntrada(hdc, g, rectNuevo); }
     pintarLista(hdc, g, e);
     pintarDescarga(hdc, g, e);
-    escribir(hdc, L"MEMORIA AL INICIAR CICLO", g.x(1539), g.y(398), g.t(20.5), ROJO, DERECHA);
-    escribir(hdc, L"MEMORIA AL TERMINAR CICLO", g.x(383), g.y(814), g.t(20.5), ROJO);
+    escribir(hdc, L"MEMORIA AL INICIAR CICLO", g.x(1548), g.y(398), g.t(20.5), ROJO, DERECHA);
+    escribir(hdc, L"MEMORIA AL TERMINAR CICLO", g.x(370), g.y(814), g.t(20.5), ROJO);
     barra(hdc, g, ABAJO, abajo, buddy, 0, 0, reales);
-    boton(hdc, g, TERMINAR, L"TERMINAR (S)", 29.5, e.presionado == TERMINAR, e.corriendo ? BOTON_ROJO : FONDO, e.corriendo ? RGB(140, 22, 28) : APAGADO, 4);
+    boton(hdc, g, TERMINAR, L"TERMINAR", 29.5, e.presionado == TERMINAR, e.corriendo ? BOTON_ROJO : FONDO, e.corriendo ? RGB(140, 22, 28) : APAGADO, 4, L"(S)");
     const Zona* z = zonaEn(raton);
     if (z != nullptr) { pintarAviso(hdc, cliente, g, z->texto, raton); }
 }
 
-static void campoValor(HDC hdc, const Escala& g, double y0, double y1, const std::wstring& texto) {
-    const RECT c = g.r(25, y0, 110, y1);
+static const double MARGEN = 14, RENGLON = 29, ALTO_CAJA = 42;
+
+static int letraLateral(HDC hdc, const Lienzo& g) {
+    return altoQueCabe(hdc, L"MEMORIA (PROMEDIO):", g.x(ANCHO_LATERAL - MARGEN) - g.x(MARGEN), g.t(23));
+}
+
+static void renglones(HDC hdc, const Lienzo& g, double y, const std::vector<std::wstring>& textos, int letra, COLORREF color) {
+    for (const std::wstring& texto : textos) { escribir(hdc, texto, g.x(MARGEN), g.y(y), letra, color); y += RENGLON; }
+}
+
+static void campoValor(HDC hdc, const Lienzo& g, double y0, const std::wstring& texto) {
+    const RECT c = g.r(MARGEN, y0, 150, y0 + ALTO_CAJA);
     caja(hdc, c, BLANCO, g.t(2));
-    escribir(hdc, texto, c.left + g.t(6), (c.top + c.bottom) / 2, altoQueCabe(hdc, texto, c.right - c.left - g.t(10), g.t(22)), CAFE);
+    escribir(hdc, texto, c.left + g.t(8), (c.top + c.bottom) / 2, altoQueCabe(hdc, texto, c.right - c.left - g.t(14), g.t(28)), CAFE);
 }
 
 void pintarIndicadores(HDC hdc, const RECT& cliente, const Estado& e) {
     rellenar(hdc, cliente, FONDO);
-    const Escala g = escalaIndicadores(cliente);
-    const int letra = altoQueCabe(hdc, L"PRINCIPALES INDICADORES:", g.x(341) - g.x(30), g.t(23.5));
-    escribir(hdc, L"PRINCIPALES INDICADORES:", g.x(30), g.y(698), letra, ROJO);
-    escribir(hdc, L"PROCESOS ATENDIDOS:", g.x(30), g.y(745), letra, CAFE);
-    escribir(hdc, L"MEMORIA OCUPADA:", g.x(30), g.y(838), letra, CAFE);
+    const Lienzo g = escalaIndicadores(cliente);
+    const int letra = letraLateral(hdc, g);
+    renglones(hdc, g, 46, {L"PRINCIPALES", L"INDICADORES:"}, letra, ROJO);
+    renglones(hdc, g, 136, {L"PROCESOS ATENDIDOS:"}, letra, CAFE);
+    renglones(hdc, g, 258, {L"MEMORIA OCUPADA:"}, letra, CAFE);
     const std::vector<Bloque> b = leerBloques(e.ciclo.memoriaInicial);
     const int ocupada = static_cast<int>(std::lround(100.0 * tamanoOcupado(b) / std::max(1, tamanoTotal(b))));
-    campoValor(hdc, g, 763, 787, e.hayCiclo ? numero(e.atendidos) : L"");
-    campoValor(hdc, g, 856, 880, e.hayCiclo ? numero(ocupada) + L"%" : L"");
+    campoValor(hdc, g, 158, e.hayCiclo ? numero(e.atendidos) : L"");
+    campoValor(hdc, g, 280, e.hayCiclo ? numero(ocupada) + L"%" : L"");
 }
 
 void pintarEstadisticas(HDC hdc, const RECT& cliente, const Estado& e) {
     rellenar(hdc, cliente, FONDO);
-    const Escala g = escalaEstadisticas(cliente);
-    const int letra = altoQueCabe(hdc, L"NUMERO TOTAL DE PROCESOS", g.x(341) - g.x(30), g.t(23.5));
-    escribir(hdc, L"ESTADISTICAS:", g.x(30), g.y(698), letra, ROJO);
-    escribir(hdc, L"NUMERO TOTAL DE PROCESOS", g.x(30), g.y(728), letra, CAFE);
-    escribir(hdc, L"ATENDIDOS (TERMINADOS):", g.x(30), g.y(760), letra, CAFE);
-    escribir(hdc, L"PORCENTAJE DE OCUPACION", g.x(30), g.y(853), letra, CAFE);
-    escribir(hdc, L"DE MEMORIA (PROMEDIO):", g.x(30), g.y(885), letra, CAFE);
-    campoValor(hdc, g, 779, 803, e.hayEstadisticas ? numero(e.atendidos) : L"");
-    campoValor(hdc, g, 903, 927, e.hayEstadisticas ? numero(static_cast<int>(std::lround(e.ocupacion))) + L"%" : L"");
+    const Lienzo g = escalaEstadisticas(cliente);
+    const int letra = letraLateral(hdc, g);
+    renglones(hdc, g, 50, {L"ESTADISTICAS:"}, letra, ROJO);
+    renglones(hdc, g, 108, {L"NUMERO TOTAL DE", L"PROCESOS ATENDIDOS", L"(TERMINADOS):"}, letra, CAFE);
+    renglones(hdc, g, 296, {L"PORCENTAJE DE", L"OCUPACION DE", L"MEMORIA (PROMEDIO):"}, letra, CAFE);
+    campoValor(hdc, g, 188, e.hayEstadisticas ? numero(e.atendidos) : L"");
+    campoValor(hdc, g, 376, e.hayEstadisticas ? numero(static_cast<int>(std::lround(e.ocupacion))) + L"%" : L"");
 }
