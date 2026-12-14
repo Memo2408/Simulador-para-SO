@@ -12,7 +12,6 @@
 static const wchar_t* const TITULO = L"Simulador de memoria y procesos";
 static const UINT_PTR RELOJ = 1;
 static const UINT PAUSAS[4] = {0, 3000, 1200, 400};
-static const double ANCHO = 1196, ALTO = 850, ANCHO_LATERAL = 328, ALTO_INDICADORES = 234, ALTO_ESTADISTICAS = 286;
 
 static Estado estado;
 static HWND principal = nullptr, indicadores = nullptr, estadisticas = nullptr, campos[3] = {};
@@ -42,21 +41,42 @@ static RECT visible(HWND h) {
     return r;
 }
 
-static void colocar(HWND ventana, int derecha, int borde, bool porArriba) {
+static void ubicar(HWND ventana, const RECT& v) {
     RECT r; GetWindowRect(ventana, &r);
-    const RECT v = visible(ventana);
-    const int x = std::max<int>(GetSystemMetrics(SM_XVIRTUALSCREEN), derecha - v.right + r.left);
-    SetWindowPos(ventana, nullptr, x, (porArriba ? borde - v.top : borde - v.bottom) + r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const RECT a = visible(ventana);
+    const int izquierda = a.left - r.left, arriba = a.top - r.top, derecha = r.right - a.right, abajo = r.bottom - a.bottom;
+    SetWindowPos(ventana, nullptr, v.left - izquierda, v.top - arriba, v.right - v.left + izquierda + derecha, v.bottom - v.top + arriba + abajo, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(ventana, nullptr, FALSE);
+}
+
+static int anchoColumna() {
+    RECT cliente{0, 0, 0, 0}, lateral{0, 0, 0, 0};
+    GetClientRect(principal, &cliente);
+    GetClientRect(estadisticas, &lateral);
+    const RECT e = visible(estadisticas);
+    return static_cast<int>(std::lround(ANCHO_LATERAL * escalaPrincipal(cliente).ky)) + (e.right - e.left) - lateral.right;
 }
 
 static void alinearLaterales() {
     if (estadisticas == nullptr || IsIconic(principal) || !IsWindowVisible(principal)) { return; }
-    const RECT p = visible(principal);
-    colocar(estadisticas, p.left, p.top, true);
-    colocar(indicadores, p.left, p.bottom, false);
+    const RECT p = visible(principal), e = visible(estadisticas);
+    RECT lateral{0, 0, 0, 0}; GetClientRect(estadisticas, &lateral);
+    const int ancho = anchoColumna(), marco = (e.bottom - e.top) - lateral.bottom;
+    const int izquierda = std::max<int>(GetSystemMetrics(SM_XVIRTUALSCREEN), p.left - ancho);
+    const double libre = std::max(0, static_cast<int>(p.bottom - p.top) - 2 * marco);
+    const int corte = p.top + marco + static_cast<int>(std::lround(libre * ALTO_ESTADISTICAS / (ALTO_ESTADISTICAS + ALTO_INDICADORES)));
+    ubicar(estadisticas, RECT{izquierda, p.top, izquierda + ancho, corte});
+    ubicar(indicadores, RECT{izquierda, corte, izquierda + ancho, p.bottom});
 }
 
-static Escala escalaVentana() {
+static void llenarPantalla() {
+    RECT area; SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    ubicar(principal, area);
+    area.left += anchoColumna();
+    ubicar(principal, area);
+}
+
+static Lienzo escalaVentana() {
     RECT cliente{0, 0, 0, 0}; GetClientRect(principal, &cliente);
     return escalaPrincipal(cliente);
 }
@@ -64,7 +84,7 @@ static Escala escalaVentana() {
 static void acomodarCampos() {
     RECT cliente{0, 0, 0, 0}; GetClientRect(principal, &cliente);
     if (campos[0] == nullptr || cliente.right <= 0 || cliente.bottom <= 0) { return; }
-    const Escala g = escalaPrincipal(cliente);
+    const Lienzo g = escalaPrincipal(cliente);
     const HFONT letra = fuente(std::max(8, static_cast<int>((campo(g, 0).bottom - campo(g, 0).top) / 1.2)));
     for (int i = 0; i < 3; ++i) {
         const RECT r = campo(g, i);
@@ -189,17 +209,7 @@ static LRESULT CALLBACK ventanaPrincipal(HWND ventana, UINT mensaje, WPARAM wp, 
     case WM_PAINT: pintarVentana(ventana); return 0;
     case WM_SIZE: acomodarCampos(); alinearLaterales(); InvalidateRect(ventana, nullptr, FALSE); return 0;
     case WM_MOVE: alinearLaterales(); return 0;
-    case WM_GETMINMAXINFO: {
-        MINMAXINFO* limites = reinterpret_cast<MINMAXINFO*>(lp);
-        limites->ptMinTrackSize = POINT{760, 580};
-        if (estadisticas != nullptr && indicadores != nullptr) {
-            RECT r; GetWindowRect(ventana, &r);
-            const RECT e = visible(estadisticas), i = visible(indicadores), v = visible(ventana);
-            const LONG alto = (e.bottom - e.top) + (i.bottom - i.top) + (r.bottom - r.top) - (v.bottom - v.top) + 8;
-            limites->ptMinTrackSize.y = std::max<LONG>(580, alto);
-        }
-        return 0;
-    }
+    case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = POINT{760, 580}; return 0;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC:
         SetTextColor(reinterpret_cast<HDC>(wp), TINTA);
@@ -208,7 +218,7 @@ static LRESULT CALLBACK ventanaPrincipal(HWND ventana, UINT mensaje, WPARAM wp, 
     case WM_COMMAND: if (HIWORD(wp) == EN_CHANGE) { cambiarDatos(); } return 0;
     case WM_TIMER: if (wp == RELOJ && estado.corriendo) { avanzar(); } return 0;
     case WM_LBUTTONDOWN: {
-        const Escala g = escalaVentana();
+        const Lienzo g = escalaVentana();
         const int boton = botonEn(g, p), megas = memoriaEn(g, p);
         SetFocus(ventana);
         if (activo(boton)) { estado.presionado = boton; SetCapture(ventana); repintar(); return 0; }
@@ -260,8 +270,6 @@ static bool atenderTecla(const MSG& m) {
     return true;
 }
 
-static int medida(double v, double k, int extra) { return static_cast<int>(std::lround(v * k)) + extra; }
-
 int WINAPI WinMain(HINSTANCE instancia, HINSTANCE, LPSTR, int mostrar) {
     SetProcessDPIAware();
     WNDCLASSEXW clase{};
@@ -273,31 +281,20 @@ int WINAPI WinMain(HINSTANCE instancia, HINSTANCE, LPSTR, int mostrar) {
     for (int i = 0; i < 3; ++i) { clase.lpfnWndProc = i == 0 ? ventanaPrincipal : ventanaLateral; clase.lpszClassName = nombres[i]; RegisterClassExW(&clase); }
 
     const DWORD estilo = (WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX) | WS_CLIPCHILDREN, estiloLateral = WS_OVERLAPPED | WS_CAPTION;
-    RECT area, marco{0, 0, 100, 100}, lateral{0, 0, 100, 100};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
-    AdjustWindowRectEx(&marco, estilo, FALSE, 0);
-    AdjustWindowRectEx(&lateral, estiloLateral, FALSE, 0);
-    const int extraAncho = marco.right - marco.left - 100, extraAlto = marco.bottom - marco.top - 100;
-    const int extraAnchoL = lateral.right - lateral.left - 100, extraAltoL = lateral.bottom - lateral.top - 100;
-    const int anchoLibre = area.right - area.left, altoLibre = area.bottom - area.top;
-    const double k = std::clamp(std::min((altoLibre - extraAlto - 8) / ALTO, (anchoLibre - extraAncho - extraAnchoL - 24) / (ANCHO + ANCHO_LATERAL)), 0.55, 1.6);
-    const int anchoP = medida(ANCHO, k, extraAncho), altoP = medida(ALTO, k, extraAlto), anchoL = medida(ANCHO_LATERAL, k, extraAnchoL);
-    const int altoI = medida(ALTO_INDICADORES, k, extraAltoL), altoE = medida(ALTO_ESTADISTICAS, k, extraAltoL);
-    const int x0 = area.left + std::max(0, (anchoLibre - anchoP - anchoL) / 2), y0 = area.top + std::max(0, (altoLibre - altoP) / 2);
-
-    principal = CreateWindowExW(0, nombres[0], TITULO, estilo, x0 + anchoL, y0, anchoP, altoP, nullptr, nullptr, instancia, nullptr);
+    RECT area; SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    principal = CreateWindowExW(0, nombres[0], TITULO, estilo, area.left, area.top, area.right - area.left, area.bottom - area.top, nullptr, nullptr, instancia, nullptr);
     if (principal == nullptr) { return 1; }
     for (int i = 0; i < 3; ++i) {
         campos[i] = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 0, 0, 10, 10, principal, nullptr, instancia, nullptr);
         SendMessageW(campos[i], EM_SETLIMITTEXT, i == 0 ? 3 : 6, 0);
     }
-    acomodarCampos();
-    indicadores = CreateWindowExW(0, nombres[1], L"Principales indicadores", estiloLateral, x0, y0 + altoP - altoI, anchoL, altoI, principal, nullptr, instancia, nullptr);
-    estadisticas = CreateWindowExW(0, nombres[2], L"Estadísticas", estiloLateral, x0, y0, anchoL, altoE, principal, nullptr, instancia, nullptr);
+    indicadores = CreateWindowExW(0, nombres[1], L"Principales indicadores", estiloLateral, area.left, area.top, 100, 100, principal, nullptr, instancia, nullptr);
+    estadisticas = CreateWindowExW(0, nombres[2], L"Estadísticas", estiloLateral, area.left, area.top, 100, 100, principal, nullptr, instancia, nullptr);
     ShowWindow(principal, mostrar);
     ShowWindow(estadisticas, SW_SHOWNOACTIVATE);
     ShowWindow(indicadores, SW_SHOWNOACTIVATE);
-    alinearLaterales();
+    llenarPantalla();
+    acomodarCampos();
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) { if (!atenderTecla(m)) { TranslateMessage(&m); DispatchMessageW(&m); } }
